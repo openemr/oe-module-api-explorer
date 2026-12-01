@@ -11,10 +11,9 @@
  */
 
 require_once 'config.php';
+require_once __DIR__ . '/src/JwkService.php';
 
-use Lcobucci\JWT\Configuration;
-use Lcobucci\JWT\Signer\Key\InMemory;
-use Lcobucci\JWT\Signer\Rsa\Sha384;
+use OpenEMR\Auth\JwkService;
 
 function base64UrlEncode(string $value): string
 {
@@ -92,22 +91,10 @@ function requestToken(string $tokenEndpoint, array $postData): array
 /** @return array<string, mixed> */
 function getClientCredentialsToken(array $client, string $apiSite): array
 {
-    $privateKeyPath = __DIR__ . "/clients_keys/{$apiSite}_private.pem";
-    $config = Configuration::forAsymmetricSigner(
-        new Sha384(),
-        InMemory::file($privateKeyPath),
-        InMemory::empty()
+    $assertion = (new JwkService(__DIR__, $apiSite))->createClientAssertion(
+        (string)$client['client_id'],
+        (string)$GLOBALS['ApiConfig']['TOKEN_ENDPOINT'],
     );
-    $now = new DateTimeImmutable();
-    $assertion = $config->builder()
-        ->issuedBy((string)$client['client_id'])
-        ->relatedTo((string)$client['client_id'])
-        ->permittedFor($GLOBALS['ApiConfig']['TOKEN_ENDPOINT'])
-        ->identifiedBy(bin2hex(random_bytes(16)))
-        ->issuedAt($now)
-        ->expiresAt($now->modify('+5 minutes'))
-        ->getToken($config->signer(), $config->signingKey())
-        ->toString();
 
     $data = requestToken($GLOBALS['ApiConfig']['TOKEN_ENDPOINT'], [
         'grant_type' => 'client_credentials',
