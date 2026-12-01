@@ -35,9 +35,6 @@ declare(strict_types=1);
 require_once __DIR__ . '/src/ScopeAlgebra.php';
 require_once __DIR__ . '/src/JwkService.php';
 
-use Lcobucci\JWT\Configuration;
-use Lcobucci\JWT\Signer\Key\InMemory;
-use Lcobucci\JWT\Signer\Rsa\Sha384;
 use OpenEMR\ApiExplorer\ScopeLab\ScopeAlgebra;
 use OpenEMR\Auth\JwkService;
 
@@ -382,17 +379,10 @@ function labAssertion(string $clientId): string
     if (!is_file($privateKeyPath)) {
         throw new RuntimeException('No site key pair yet — run Register Clients once for this site.');
     }
-    $config = Configuration::forAsymmetricSigner(new Sha384(), InMemory::file($privateKeyPath), InMemory::empty());
-    $now = new DateTimeImmutable();
-    return $config->builder()
-        ->issuedBy($clientId)
-        ->relatedTo($clientId)
-        ->permittedFor((string) $GLOBALS['ApiConfig']['TOKEN_ENDPOINT'])
-        ->identifiedBy(bin2hex(random_bytes(16)))
-        ->issuedAt($now)
-        ->expiresAt($now->modify('+5 minutes'))
-        ->getToken($config->signer(), $config->signingKey())
-        ->toString();
+    return (new JwkService(__DIR__, labSite()))->createClientAssertion(
+        $clientId,
+        (string) $GLOBALS['ApiConfig']['TOKEN_ENDPOINT'],
+    );
 }
 
 function labIsRemote(): bool
