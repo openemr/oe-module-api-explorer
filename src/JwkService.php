@@ -2,6 +2,10 @@
 
 namespace OpenEMR\Auth;
 
+use Lcobucci\JWT\Configuration;
+use Lcobucci\JWT\Signer\Key\InMemory;
+use Lcobucci\JWT\Signer\Rsa\Sha384;
+
 class JwkService
 {
     private $dir;
@@ -78,6 +82,42 @@ class JwkService
         }
         $decoded = json_decode((string)file_get_contents($this->jwksPath), true, 512, JSON_THROW_ON_ERROR);
         return is_array($decoded) ? $decoded : [];
+    }
+
+    /**
+     * Build a signed RS384 client assertion (RFC 7523) for this site's key pair.
+     *
+     * The JWT header carries the registered key's `kid`, which OpenEMR uses to
+     * pick the verifying key from the client's JWKS. Uses only lcobucci/jwt
+     * calls that exist in both 4.x and 5.x.
+     */
+    public function createClientAssertion(string $clientId, string $audience): string
+    {
+        $config = Configuration::forAsymmetricSigner(
+            new Sha384(),
+            InMemory::file($this->privateKeyPath),
+            InMemory::file($this->publicKeyPath),
+        );
+        $now = new \DateTimeImmutable();
+        return $config->builder()
+            ->issuedBy($clientId)
+            ->relatedTo($clientId)
+            ->permittedFor($audience)
+            ->identifiedBy(bin2hex(random_bytes(16)))
+            ->issuedAt($now)
+            ->expiresAt($now->modify('+5 minutes'))
+            ->withHeader('kid', $this->keyId())
+            ->getToken($config->signer(), $config->signingKey())
+            ->toString();
+    }
+
+    private function keyId(): string
+    {
+        $kid = $this->loadJwks()['keys'][0]['kid'] ?? null;
+        if (!is_string($kid) || $kid === '') {
+            throw new \RuntimeException("JWKS at {$this->jwksPath} has no kid; run Register Clients again.");
+        }
+        return $kid;
     }
 
     /**
