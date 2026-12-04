@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.3.0 (2026-12-03)
+
+Brings the tested local working copy (#4) and the lcobucci/jwt 5 fix (#5) together. #5 was
+merged on top of 2.2.0 without #4, so this release carries both.
+
+### Added
+- Everything from the local working copy in #4, listed under 2.2.0 below: **Check Clients**,
+  Referral loop **Probe locks** and **What does this token reach?**, the *Earlier / other Tasks*
+  column, the Observation variants, **Seed Home vital signs Questionnaire**, and the single
+  **Patient app writes** panel with its extra checks.
+
+### Changed
+- JWT client assertions are built in one place, `JwkService::createClientAssertion()`, used by
+  `oauth_client.php` and `scope_lab_lib.php` (#5). They work with lcobucci/jwt 4.3 (current
+  OpenEMR) and 5.7, verify against the site's real public key, and send the registered JWKS
+  `kid`, which SMART Backend Services and OpenEMR's coming JWT changes require.
+
+### Fixed
+- `Call to undefined method InMemory::empty()` on OpenEMR builds with lcobucci/jwt 5 (#5).
+
 ## 2.2.0 (2026-11-12)
 
 ### Added
