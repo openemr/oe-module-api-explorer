@@ -1378,6 +1378,9 @@ if (
     <!-- Scope Lab — v1 / v2 / mixed scopes across grant types; its own clients and tokens -->
     <?php include __DIR__ . '/scope_lab_card.php'; ?>
 
+    <!-- JWT Lab — client assertions (kid, alg, claims, replay), key sets, and the server's OIDC tokens -->
+    <?php include __DIR__ . '/jwt_lab_card.php'; ?>
+
     <?php if ($smartWorkspace !== null && $smartPatientId !== null) : ?>
         <?php
         $patientName = is_array($smartPatient) ? smartPatientDisplayName($smartPatient) : 'SMART Launch Patient';
