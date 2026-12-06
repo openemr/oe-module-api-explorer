@@ -7,7 +7,8 @@
  *   state    GET   the selected site's JWT client, the key-set clients, and the server's discovery
  *   assert   POST  the assertion checks against the Explorer's JWT client (kid, alg, claims,
  *                  time, replay, introspection client auth)
- *   setup    POST  register (replacing) the rotation and short-key clients for the key-set checks
+ *   setup    POST  register the rotation and short-key clients for the key-set checks, reusing
+ *                  ones already set up for the site (&replace=1 registers new ones)
  *   keyset   POST  the key-set checks (rotation, kid-less with two keys, enc / mislabelled keys,
  *                  short key)
  *   tokens   GET   verify the session's id_token and access token against the server's JWKS
@@ -94,7 +95,7 @@ try {
             jwtLabJson(200, ['site' => labSite(), 'results' => jwtLabAssertionChecks()]);
 
         case 'setup':
-            jwtLabJson(200, ['site' => labSite(), 'remote' => labIsRemote(), 'clients' => jwtLabSetup()]);
+            jwtLabJson(200, ['site' => labSite(), 'remote' => labIsRemote(), 'clients' => jwtLabSetup(($_GET['replace'] ?? '') === '1')]);
 
         case 'keyset':
             jwtLabJson(200, ['site' => labSite(), 'results' => jwtLabKeySetChecks()]);
