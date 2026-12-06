@@ -204,7 +204,7 @@ declare(strict_types=1);
                 log('    claims ' + JSON.stringify(t.claims));
             }
         });
-        if (!d.client_type) log('\n  ℹ no client type in session, so aud is reported, not checked.');
+        if (!Object.keys(d.clients || {}).length) log('\n  ℹ no Explorer clients registered for this site, so aud is reported, not checked.');
     });
 
     document.getElementById('jlClearBtn').addEventListener('click', async () => {

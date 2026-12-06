@@ -307,6 +307,8 @@ function jwtLabSetup(): array
         } else {
             sqlStatementNoLog('UPDATE oauth_clients SET is_enabled = 1 WHERE client_id = ?', [(string) $json['client_id']]);
             $result['enabled'] = true;
+            $result['note'] = 'Enabled in this Explorer install\'s database. If the site\'s server uses a different database, '
+                . 'enable it there (Admin > System > API Clients); otherwise every key-set check reports inconclusive.';
         }
         $state['clients'][$role] = [
             'client_id' => (string) $json['client_id'],
@@ -597,7 +599,7 @@ function jwtLabNeedsBaseline(array $results, string $baselineGroup): array
         if ($result['expect'] === 'reject' && $result['pass'] === true) {
             $results[$i]['pass'] = null;
             $results[$i]['why'] = 'Inconclusive: the valid assertion was refused too, so this rejection proves nothing. '
-                . 'Is the client still registered and enabled? Use Check Clients, or Register Clients again.';
+                . 'Is the client registered and enabled on that server? The server log names the reason (often "client was not enabled").';
         }
     }
     return $results;
@@ -683,7 +685,6 @@ function jwtLabKeySetChecks(): array
         $run($rotation, 'Key metadata', 'kid names a use=enc key', 'reject', 'An encryption key is skipped for verification.', $h('enc'), 'enc');
         $run($rotation, 'Key metadata', 'kid names an alg=RS256 key, signed RS384', 'reject', 'A key labelled for another alg does not verify RS384.', $h('rs256'), 'rs256');
         $run($rotation, 'Key metadata', 'kid names an alg=RS256 key, signed RS256', 'reject', 'RS256 is refused whatever the key says.', ['alg' => 'RS256'] + $h('rs256'), 'rs256', 'RS256');
-        $results = jwtLabNeedsBaseline($results, 'Rotation');
     } else {
         $results[] = ['group' => 'Rotation', 'name' => 'rotation client missing', 'why' => 'Its registration failed or it was never set up.', 'expect' => 'info', 'pass' => null, 'accepted' => false, 'status' => 0, 'error' => null, 'ms' => 0];
     }
@@ -694,7 +695,10 @@ function jwtLabKeySetChecks(): array
     } else {
         $results[] = ['group' => 'Short key', 'name' => 'short-key client missing', 'why' => 'The server may refuse a 1024-bit JWKS at registration, which is also a pass.', 'expect' => 'info', 'pass' => null, 'accepted' => false, 'status' => 0, 'error' => null, 'ms' => 0];
     }
-    return $results;
+    // Both lab clients are registered and enabled together. If the rotation baseline is
+    // refused (usually "client was not enabled" on the server), the short-key rejections
+    // prove nothing either.
+    return jwtLabNeedsBaseline($results, 'Rotation');
 }
 
 // ------------------------------------------------------------------ the server's tokens (OIDC)
@@ -731,9 +735,10 @@ function jwtLabDiscovery(): array
  * Verifies one of the server's JWTs against its published JWKS and checks the claims.
  *
  * @param array<string, mixed> $discovery
+ * @param array<string, string> $clients the site's Explorer clients, type => client_id
  * @return array{kind: string, present: bool, header?: array<string, mixed>, claims?: array<string, mixed>, checks?: list<array{name: string, pass: ?bool, detail: string}>}
  */
-function jwtLabVerifyServerToken(string $kind, ?string $jwt, array $discovery, ?string $clientId): array
+function jwtLabVerifyServerToken(string $kind, ?string $jwt, array $discovery, array $clients): array
 {
     if ($jwt === null || $jwt === '') {
         return ['kind' => $kind, 'present' => false];
@@ -781,10 +786,15 @@ function jwtLabVerifyServerToken(string $kind, ?string $jwt, array $discovery, ?
     }
     $aud = $claims['aud'] ?? null;
     $audList = is_array($aud) ? $aud : ($aud === null ? [] : [$aud]);
+    // The session's client_type follows the client picked in the UI, not the one that got
+    // this token, so match aud against every Explorer client registered for the site.
+    $matched = array_keys(array_filter($clients, static fn(string $id): bool => in_array($id, $audList, true)));
     $checks[] = [
         'name' => 'aud',
-        'pass' => $clientId === null ? null : in_array($clientId, $audList, true),
-        'detail' => 'aud ' . json_encode($aud) . ($clientId !== null ? ', client ' . $clientId : ''),
+        'pass' => $clients === [] ? null : $matched !== [],
+        'detail' => 'aud ' . json_encode($aud) . ($clients === []
+            ? ' (no Explorer clients registered for this site to compare with)'
+            : ($matched !== [] ? ', the site\'s ' . implode('/', $matched) . ' client' : ', not one of this site\'s Explorer clients (a token from another site or an older registration?)')),
     ];
     $exp = $claims['exp'] ?? null;
     $checks[] = ['name' => 'exp', 'pass' => is_numeric($exp) ? (int) $exp > $now : false, 'detail' => is_numeric($exp) ? 'expires in ' . ((int) $exp - $now) . 's' : 'no exp'];
@@ -808,19 +818,20 @@ function jwtLabServerTokens(): array
 {
     $discovery = jwtLabDiscovery();
     $response = is_array($_SESSION['token_response'] ?? null) ? $_SESSION['token_response'] : [];
-    $type = (string) ($_SESSION['client_type'] ?? '');
-    $clientId = null;
-    if ($type !== '') {
-        $file = __DIR__ . '/clients_keys/client_' . labSite() . '_' . basename($type) . '.json';
+    $clients = [];
+    foreach (['JWT', 'confidential', 'public', 'smart'] as $type) {
+        $file = __DIR__ . '/clients_keys/client_' . labSite() . '_' . $type . '.json';
         $client = is_file($file) ? json_decode((string) file_get_contents($file), true) : null;
-        $clientId = is_array($client) && !empty($client['client_id']) ? (string) $client['client_id'] : null;
+        if (is_array($client) && !empty($client['client_id'])) {
+            $clients[$type] = (string) $client['client_id'];
+        }
     }
     return [
         'discovery' => array_diff_key($discovery, ['raw_keys' => true]),
-        'client_type' => $type,
+        'clients' => $clients,
         'tokens' => [
-            jwtLabVerifyServerToken('id_token', is_string($response['id_token'] ?? null) ? $response['id_token'] : null, $discovery, $clientId),
-            jwtLabVerifyServerToken('access_token', is_string($response['access_token'] ?? null) ? $response['access_token'] : null, $discovery, $clientId),
+            jwtLabVerifyServerToken('id_token', is_string($response['id_token'] ?? null) ? $response['id_token'] : null, $discovery, $clients),
+            jwtLabVerifyServerToken('access_token', is_string($response['access_token'] ?? null) ? $response['access_token'] : null, $discovery, $clients),
         ],
     ];
 }
