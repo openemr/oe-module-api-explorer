@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **JWT Lab** panel (`jwt_lab_card.php`, `jwt_lab.php`, `jwt_lab_lib.php`) for JWT client
+  authentication and the server's OIDC tokens, scored against OpenEMR #15734 / #15857:
+  - **Assertion checks** with the site's JWT client: missing, unknown and empty `kid`; a key that
+    doesn't match `kid`; a tampered payload; `alg` RS256, RS512, none, and a header/signature
+    mismatch; wrong `iss`, `sub` and `aud`; missing `jti` and `exp`; expired, not-yet-valid,
+    future and stale times, clock skew, and the 24-hour `exp` cap; a wrong assertion type and a
+    mismatched `client_id`; a replayed assertion and a reused `jti`; and JWT client auth at the
+    introspection endpoint, including the fail-closed cases (CWE-287).
+  - **Key-set checks** with two throwaway clients: *rotation* (two signing keys, a `use=enc`
+    key, an `alg=RS256` key) and *short key* (1024-bit). Covers signing with the second key,
+    a missing `kid` with two usable keys, and keys whose metadata forbids RS384 verification.
+  - **Server tokens**: verifies the session's id_token and access token against the server's
+    JWKS and checks `iss`, `aud`, `exp`, `iat`, `sub`, `nonce` and `fhirUser`.
+  - **Discovery & clients** shows the published JWKS and the advertised auth methods and
+    signing algorithms.
+  - When the valid assertion is refused, "should reject" results are marked inconclusive
+    rather than passed, since a missing or disabled client refuses everything.
+
 ## 2.3.0 (2026-12-03)
 
 Brings the tested local working copy (#4) and the lcobucci/jwt 5 fix (#5) together. #5 was
