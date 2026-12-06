@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Fixed
+- JWT Lab: **Set up key-set clients** reuses the rotation and short-key clients already set up
+  for the site instead of registering new ones each time. Re-registering left behind the clients
+  you had enabled on the server and gave the checks new, disabled ones. **Replace key-set
+  clients** registers new ones when you want them.
+
 ### Added
 - **JWT Lab** panel (`jwt_lab_card.php`, `jwt_lab.php`, `jwt_lab_lib.php`) for JWT client
   authentication and the server's OIDC tokens, scored against OpenEMR #15734 / #15857:

@@ -40,7 +40,9 @@ declare(strict_types=1);
             <button type="button" id="jlStateBtn" class="btn btn-outline-primary btn-sm">Discovery &amp; clients</button>
             <button type="button" id="jlAssertBtn" class="btn btn-primary btn-sm">Run assertion checks</button>
             <button type="button" id="jlSetupBtn" class="btn btn-outline-secondary btn-sm"
-                    title="Register (replacing) this site's rotation and short-key clients">Set up key-set clients</button>
+                    title="Register this site's rotation and short-key clients; ones already set up are reused">Set up key-set clients</button>
+            <button type="button" id="jlReplaceBtn" class="btn btn-outline-secondary btn-sm"
+                    title="Register new rotation and short-key clients; new clients must be enabled on the server again">Replace key-set clients</button>
             <button type="button" id="jlKeysetBtn" class="btn btn-primary btn-sm">Run key-set checks</button>
             <button type="button" id="jlTokensBtn" class="btn btn-outline-dark btn-sm"
                     title="Verify the session's id_token and access token against the server's JWKS">Check server tokens</button>
@@ -67,7 +69,7 @@ declare(strict_types=1);
         out.scrollTop = out.scrollHeight;
     }
 
-    async function api (action, post) {
+    async function api (action, post, query) {
         spin.style.display = 'inline';
         buttons.forEach(b => { b.disabled = true; });
         try {
@@ -77,7 +79,7 @@ declare(strict_types=1);
                 init.headers = { 'Content-Type': 'application/json', 'X-Explorer-CSRF': CSRF };
                 init.body = '{}';
             }
-            const res = await fetch('jwt_lab.php?action=' + encodeURIComponent(action), init);
+            const res = await fetch('jwt_lab.php?action=' + encodeURIComponent(action) + (query || ''), init);
             return await res.json().catch(() => ({ error: 'non-JSON response (HTTP ' + res.status + ')' }));
         } catch (e) {
             return { error: String(e) };
@@ -162,12 +164,14 @@ declare(strict_types=1);
         log('  The no-kid line should leave a warning naming the client in the server\'s PHP log.');
     });
 
-    document.getElementById('jlSetupBtn').addEventListener('click', async () => {
-        log('Registering the key-set clients…', true);
-        const d = await api('setup', true);
+    async function setupClients (replace) {
+        log((replace ? 'Replacing' : 'Setting up') + ' the key-set clients…', true);
+        const d = await api('setup', true, replace ? '&replace=1' : '');
         if (d.error) { log('  ✗ ' + d.error); return; }
         (d.clients || []).forEach(c => {
-            if (c.ok) {
+            if (c.reused) {
+                log('  ✓ ' + c.name + ' already set up (' + c.client_id + '), reused. Use Replace key-set clients for new ones.');
+            } else if (c.ok) {
                 log('  ✓ ' + c.name + ' registered (' + Object.keys(c.keys || {}).length + ' key(s))' + (c.enabled ? ', enabled' : ''));
                 if (c.note) log('    ' + c.note);
             } else {
@@ -175,7 +179,10 @@ declare(strict_types=1);
                 if (c.role === 'shortkey') log('    A server that refuses a 1024-bit JWKS at registration is behaving well.');
             }
         });
-    });
+    }
+
+    document.getElementById('jlSetupBtn').addEventListener('click', () => setupClients(false));
+    document.getElementById('jlReplaceBtn').addEventListener('click', () => setupClients(true));
 
     document.getElementById('jlKeysetBtn').addEventListener('click', async () => {
         log('Key-set checks…', true);

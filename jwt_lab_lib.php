@@ -236,11 +236,12 @@ function jwtLabKeySetClients(): array
 }
 
 /**
- * Registers (replacing) the lab's key-set clients for the selected site.
+ * Registers the lab's key-set clients for the selected site. A client already set up for the
+ * site is reused, so enabling it on the server once is enough; `$replace` registers new ones.
  *
  * @return list<array<string, mixed>>
  */
-function jwtLabSetup(): array
+function jwtLabSetup(bool $replace = false): array
 {
     $main = jwtLabMainClient();
     $site = labSite();
@@ -250,6 +251,20 @@ function jwtLabSetup(): array
 
     foreach (jwtLabKeySetClients() as $role => $definition) {
         $name = jwtLabClientName($definition['label']);
+        $existing = $state['clients'][$role] ?? null;
+        if (!$replace && is_array($existing) && !empty($existing['client_id']) && jwtLabKeysOnDisk((array) ($existing['keys'] ?? []))) {
+            // Registering again would leave the client the user already enabled on the server
+            // behind and hand the checks a new, disabled one.
+            $results[] = [
+                'role' => $role,
+                'name' => $name,
+                'ok' => true,
+                'reused' => true,
+                'client_id' => (string) $existing['client_id'],
+                'keys' => array_map(static fn(array $k): string => (string) ($k['kid'] ?? ''), (array) $existing['keys']),
+            ];
+            continue;
+        }
         if (!$remote) {
             sqlStatementNoLog('DELETE FROM oauth_clients WHERE client_name = ?', [$name]);
         }
@@ -320,6 +335,20 @@ function jwtLabSetup(): array
     }
     jwtLabSaveState($state);
     return $results;
+}
+
+/** @param array<string, array<string, mixed>> $keys */
+function jwtLabKeysOnDisk(array $keys): bool
+{
+    if ($keys === []) {
+        return false;
+    }
+    foreach ($keys as $key) {
+        if (!is_file(__DIR__ . '/clients_keys/' . basename((string) ($key['pem_file'] ?? '')))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 /** @return list<string> names of the clients removed */
